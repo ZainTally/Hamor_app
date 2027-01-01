@@ -1,0 +1,35 @@
+{
+    "version": "2.0.0",
+    "tasks": [
+        {
+            "label": "build opengl",
+            "type": "process",
+            "command": "C:/msys64/mingw64/bin/g++.exe",
+            "args": [
+                "-g",
+                "-std=c++17",
+                "${workspaceFolder}/main.cpp",
+                //  "${workspaceFolder}/Areas/restaurant.cpp",
+                "${workspaceFolder}/Core/camera.cpp",
+                "${workspaceFolder}/Environment/seafloor.cpp",
+                "-o",
+                "${workspaceFolder}/main.exe",
+                "-D_CRT_SECURE_NO_WARNINGS",
+                "-D_CRT_NONSTDC_NO_DEPRECATE",
+                "-lfreeglut",
+                "-lopengl32",
+                "-lglu32"
+            ],
+            "options": {
+                "cwd": "${workspaceFolder}"
+            },
+            "group": {
+                "kind": "build",
+                "isDefault": true
+            },
+            "problemMatcher": [
+                "$gcc"
+            ]
+        }
+    ]
+}
