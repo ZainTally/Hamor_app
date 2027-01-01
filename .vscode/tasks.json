@@ -12,6 +12,7 @@
                 "${workspaceFolder}/Core/camera.cpp",
                 "${workspaceFolder}/Environment/seafloor.cpp",
                 "${workspaceFolder}/Areas/port.cpp",
+                "${workspaceFolder}/Areas/houses.cpp",
                 "-o",
                 "${workspaceFolder}/main.exe",
                 "-D_CRT_SECURE_NO_WARNINGS",

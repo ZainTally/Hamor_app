@@ -2,22 +2,26 @@
 #include "Environment/seafloor.h"
 #include "Core/camera.h"
 #include "Areas/port.h"
+#include "Areas/houses.h"
 
 static Port port;
+static Houses houses;
 static float seaTime = 0;
 static int W = 1200, H = 800;
 
 static void onKey(unsigned char k) {
-    if (k != 'f') return;
     float x, z;
     getCameraPos(x, z);
+    if (k == 'e') houses.toggleNearest(x, z);
+    if (k != 'f') return;
     if (port.toggleRide(x, z)) setCameraView(x, z, 90, -10);
 }
-static void onClick(int x, int y) { port.click(x, y); }
-static bool isBlocked(float x, float z) { return port.blocked(x, z); }
+static void onClick(int x, int y) { port.click(x, y); houses.click(x, y); }
+static bool isBlocked(float x, float z) { return port.blocked(x, z) || houses.blocked(x, z); }
 static float groundY(float x, float z) { return port.ground(x, z); }
 static bool onRide(float dt, float f, float t, float target[3]) {
     port.update(dt);
+    houses.update(dt);
     seaTime += dt;
     return port.ride(dt, f, t, target);
 }
@@ -32,9 +36,10 @@ static void display() {
     glLightfv(GL_LIGHT0, GL_POSITION, sun);
     drawBaseSeafloor();
     port.draw();
+    houses.draw();
     drawSea(seaTime);
 
-    // تعليمات على الشاشة
+    
     glPushAttrib(GL_ENABLE_BIT);
     glDisable(GL_LIGHTING); glDisable(GL_DEPTH_TEST); glDisable(GL_FOG);
     glColor3f(1, 1, 1);
@@ -43,7 +48,7 @@ static void display() {
     glRasterPos2i(12, H - 24);
     glutBitmapString(GLUT_BITMAP_HELVETICA_18, (const unsigned char*)(port.isRiding()
         ? "W/S move  A/D turn  F leave (near dock)"
-        : "WASD walk  Space jump  drag: look  click door/lamp  F board ship (when close)"));
+        : "Arrows walk/turn  R/V look  E open house door  Space jump  F board ship (when close)"));
     glPopAttrib();
     glMatrixMode(GL_PROJECTION); glPopMatrix(); glMatrixMode(GL_MODELVIEW);
     glutSwapBuffers();
@@ -68,15 +73,16 @@ static void init() {
     glEnable(GL_COLOR_MATERIAL);
     glColorMaterial(GL_FRONT_AND_BACK, GL_AMBIENT_AND_DIFFUSE);
     glEnable(GL_NORMALIZE);
-    glEnable(GL_FOG);                       // ضباب خفيف يعطي إحساس تحت البحر
+    glEnable(GL_FOG);                      
     glFogi(GL_FOG_MODE, GL_LINEAR);
     glFogf(GL_FOG_START, 40);
     glFogf(GL_FOG_END, 160);
     glFogfv(GL_FOG_COLOR, water);
     initSeafloor();
     port.init();
+    houses.init();
     initCamera({onKey, onClick, isBlocked, groundY, onRide});
-    setCameraView(27, 4, 92, -12);
+    setCameraView(8, 8, -90, -8);   
 }
 int main(int argc, char** argv) {
     glutInit(&argc, argv);
