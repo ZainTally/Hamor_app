@@ -1,23 +1,53 @@
 #include "port.h"
 #include "../Environment/seafloor.h"
 #include <cmath>
+#include <array>
+#include <vector>
 
 static const float OX = 30, OZ = 18;      // أصل الميناء بالعالم (محلي: -Z نحو البحر)
 static const float DECK_Y = 0.6f;
 // ألواح الرصيف {x0, x1, z0, z1}
 static const float DECK[4][4] = {{-11,-5,-13,3}, {-5,13,-5,-1}, {9,13,-14,-5}, {1,4,-1,3}};
 // دوائر صلبة {x, z, r}: صناديق، براميل، رافعة، لافتة، أعمدة إنارة
-static const float SOLID[][3] = {{0,-2,.65f}, {-1.1f,-2.2f,.5f}, {-5.6f,-6,.45f}, {5.5f,-4.4f,.25f},
-    {8.5f,-4.4f,.25f}, {-3.6f,-.2f,.15f}, {-8.5f,-9,.2f}, {12.4f,-1.6f,.2f}};
-static const float LAMP[3][3] = {{-8.5f,4,-9}, {12.4f,4,-1.6f}, {-8.8f,3.5f,-1.6f}}; // الثالث فانوس الكشك
-static const float KX = -8.8f, KZ = -3.6f, KR = 1.8f;   // كشك البرميل
-static const float NAUT[3] = {15.5f, .2f, -10}, PUFF[3] = {6, 0, -11};
+static const float SOLID[][3] = {{0,-2,.65f}, {-1.1f,-2.2f,.5f}, {-5.6f,-6,.45f}, {4.5f,-1.8f,.3f},
+    {7.5f,-1.8f,.3f}, {6,-1.8f,.7f}, {-6.8f,-2,.4f}, {-3.6f,-.2f,.15f}, {-8.5f,-9,.2f}, {12.4f,-1.6f,.2f}};
+static const float LAMP[3][3] = {{-8.5f,4,-9}, {12.4f,4,-1.6f}, {-10.2f,2.4f,-2.0f}}; // الثالث فانوس الكشك
+static const float KX = -8.8f, KZ = -3.6f, KR = 1.4f;   // كشك التذاكر (برميل)
+static const float CX = 6, CZ = -1.8f;                  // مكان الرافعة
+static const float NAUT[3] = {15.5f, .2f, -10}, PUFF[3] = {16.5f, 0, -17};   // مدام منفخة: برا الزاوية الخارجية
 
 static bool onDeck(float x, float z, float m) {
     for (auto& d : DECK)
         if (x > d[0] - m && x < d[1] + m && z > d[2] - m && z < d[3] + m) return true;
     return false;
 }
+// الحبال: قطع على كل طرف خشب ما وراه خشب تاني {x0, z0, x1, z1}
+static std::vector<std::array<float, 4>> makeRopes() {
+    std::vector<std::array<float, 4>> out;
+    for (auto& d : DECK) {
+        // الأطراف: يسار، يمين، جهة البحر، جهة الشط
+        const float e[4][4] = {{d[0], d[2], d[0], d[3]}, {d[1], d[2], d[1], d[3]},
+                               {d[0], d[2], d[1], d[2]}, {d[0], d[3], d[1], d[3]}};
+        const float n[4][2] = {{-1, 0}, {1, 0}, {0, -1}, {0, 1}};   // اتجاه برا
+        for (int k = 0; k < 4; k++) {
+            if (k == 3 && d[3] == 3) continue;                      // مدخل الميناء من الشط
+            float dx = e[k][2] - e[k][0], dz = e[k][3] - e[k][1];
+            int count = (int)(fabsf(dx) + fabsf(dz) + .5f);         // قطعة كل وحدة
+            for (int i = 0; i < count; i++) {
+                float ax = e[k][0] + dx * i / count,       az = e[k][1] + dz * i / count;
+                float bx = e[k][0] + dx * (i + 1) / count, bz = e[k][1] + dz * (i + 1) / count;
+                float mx = (ax + bx) / 2, mz = (az + bz) / 2;
+                if (onDeck(mx + n[k][0] * .05f, mz + n[k][1] * .05f, 0)) continue;
+                // الفتحتين: قدام الغواصة (x = -5) وقدام السفينة (x = 9)
+                if ((mx == -5 || mx == 9) && mz > -10.5f && mz < -7.5f) continue;
+                out.push_back({ax, az, bx, bz});
+            }
+        }
+    }
+    return out;
+}
+static const std::vector<std::array<float, 4>> ROPES = makeRopes();
+
 // عمود على طرف رصيف، بس مو بمدخل رصيف تاني
 static bool hasPost(int n, float x, float z) {
     const float* d = DECK[n];
@@ -27,7 +57,7 @@ static bool hasPost(int n, float x, float z) {
     return true;
 }
 Port::Port() : time(0), riding(-1), doorOpen(false), doorAngle(0), woodTex(0), quad(nullptr),
-    ship{{0, -15.5f, 0, 3.0f}, {2.5f, -7.5f, 0, 3.0f}}, lampOn{true, true, true} {}
+    ship{{7, -9, 90, 3.0f}, {-3, -9, 90, 3.0f}}, lampOn{true, true, true} {}
 
 // خامة خشب مولدة بالكود (بدون ملفات خارجية)
 void Port::makeWoodTexture() {
@@ -164,6 +194,115 @@ void Port::ball(float x, float y, float z, float sx, float sy, float sz) {
 void Port::post(float x, float y, float z, float r, float h) {
     glPushMatrix(); glTranslatef(x, y, z); glRotatef(-90, 1, 0, 0); cylinder(r, h); glPopMatrix();
 }
+// لوح واحد من البرميل: منتفخ بالنص، من ارتفاع y0 إلى y1 (فوق الرصيف)
+static void stave(float a, float y0, float y1, float extra) {
+    const float H = 3.0f, RAD = .0174533f;
+    glBegin(GL_QUAD_STRIP);
+    for (int i = 0; i <= 6; i++) {
+        float y = y0 + (y1 - y0) * i / 6;
+        float r = KR + .22f * sinf(3.14159f * y / H) + extra;
+        glNormal3f(sinf(a * RAD), 0, cosf(a * RAD));
+        for (float side = -7.5f; side <= 7.5f; side += 15)
+            glVertex3f(KX + r * sinf((a + side) * RAD), DECK_Y + y, KZ + r * cosf((a + side) * RAD));
+    }
+    glEnd();
+}
+void Port::buildBooth() {
+    glDisable(GL_TEXTURE_2D);
+    for (int a = 0; a < 360; a += 15) {
+        bool window = a <= 15 || a >= 345;          // النافذة نحو الشط
+        bool door = a >= 75 && a <= 105;            // الباب من جهة الممشى
+        if (a % 30) glColor3f(.62f, .40f, .18f); else glColor3f(.54f, .33f, .14f);
+        if (door) stave(a, 2.2f, 3, 0);
+        else if (window) { stave(a, 0, 1.2f, 0); stave(a, 2.3f, 3, 0); }
+        else stave(a, 0, 3, 0);
+
+        glColor3f(.24f, .24f, .27f);                // الأطواق الحديدية
+        if (!door) stave(a, .35f, .52f, .03f);
+        stave(a, 2.55f, 2.72f, .03f);
+
+        glColor3f(.45f, .27f, .12f);                // الغطا
+        float r = KR + .06f, t = (a - 7.5f) * .0174533f, u = (a + 7.5f) * .0174533f;
+        glNormal3f(0, 1, 0);
+        glBegin(GL_TRIANGLES);
+        glVertex3f(KX, DECK_Y + 3.1f, KZ);
+        glVertex3f(KX + r * sinf(t), DECK_Y + 3, KZ + r * cosf(t));
+        glVertex3f(KX + r * sinf(u), DECK_Y + 3, KZ + r * cosf(u));
+        glEnd();
+    }
+
+    glColor3f(.45f, .27f, .12f);
+    box(KX, DECK_Y + 1.18f, KZ + 1.55f, 1.3f, .14f, .6f);     // رف البيع
+    box(KX, DECK_Y + .9f, KZ, .8f, .1f, .8f);                 // طاولة جوا
+    box(KX, DECK_Y + .45f, KZ, .15f, .9f, .15f);
+    glColor3f(.95f, .9f, .6f);
+    box(KX - .2f, DECK_Y + 1.0f, KZ, .3f, .1f, .2f);          // تذاكر
+
+    for (int i = 0; i < 6; i++) {                             // المظلة المخططة
+        float x0 = KX - .9f + i * .3f, x1 = x0 + .3f;
+        if (i % 2) glColor3f(.95f, .95f, .92f); else glColor3f(.15f, .45f, .75f);
+        glNormal3f(0, 1, .6f);
+        glBegin(GL_QUADS);
+        glVertex3f(x0, DECK_Y + 2.65f, KZ + 1.5f); glVertex3f(x1, DECK_Y + 2.65f, KZ + 1.5f);
+        glVertex3f(x1, DECK_Y + 2.25f, KZ + 2.3f); glVertex3f(x0, DECK_Y + 2.25f, KZ + 2.3f);
+        glEnd();
+        glBegin(GL_TRIANGLES);                                // الطرف المسنن
+        glVertex3f(x0, DECK_Y + 2.25f, KZ + 2.3f); glVertex3f(x1, DECK_Y + 2.25f, KZ + 2.3f);
+        glVertex3f(x0 + .15f, DECK_Y + 2.05f, KZ + 2.3f);
+        glEnd();
+    }
+
+    glColor3f(.3f, .2f, .1f);                                 // العلم
+    post(KX + .4f, DECK_Y + 3, KZ, .05f, 1.4f);
+    glColor3f(.85f, .2f, .15f);
+    glNormal3f(0, 0, 1);
+    glBegin(GL_TRIANGLES);
+    glVertex3f(KX + .45f, DECK_Y + 4.4f, KZ); glVertex3f(KX + .45f, DECK_Y + 3.9f, KZ);
+    glVertex3f(KX + 1.2f, DECK_Y + 4.15f, KZ);
+    glEnd();
+
+    glColor3f(.55f, .35f, .16f);                              // برميل صغير جنب الكشك
+    post(-6.8f, DECK_Y, -2, .38f, .95f);
+    glColor3f(.24f, .24f, .27f);
+    post(-6.8f, DECK_Y + .2f, -2, .4f, .08f); post(-6.8f, DECK_Y + .7f, -2, .4f, .08f);
+    glEnable(GL_TEXTURE_2D);
+}
+// قضيب مائل بمستوى XY بين نقطتين
+void Port::beam(float x0, float y0, float x1, float y1, float z, float t) {
+    glPushMatrix();
+    glTranslatef((x0 + x1) / 2, (y0 + y1) / 2, z);
+    glRotatef(atan2f(y1 - y0, x1 - x0) * 57.2958f, 0, 0, 1);
+    box(0, 0, 0, hypotf(x1 - x0, y1 - y0), t, t);
+    glPopMatrix();
+}
+void Port::buildCrane() {
+    const float top = DECK_Y + 4;
+    glColor3f(.38f, .52f, .68f);                              // هيكل أزرق
+    for (int s = -1; s <= 1; s += 2) {
+        box(CX + s * 1.5f, DECK_Y + .25f, CZ, .6f, .5f, .6f);         // قاعدة
+        box(CX + s * 1.5f, DECK_Y + 2, CZ, .3f, 4, .3f);              // عمود
+        beam(CX + s * 1.5f, top - .8f, CX + s * .7f, top, CZ, .16f);  // دعامة
+        beam(CX + s * 1.5f, top + .15f, CX, top + .7f, CZ, .14f);     // القمة
+    }
+    box(CX, top, CZ, 3.7f, .35f, .35f);                       // الجسر
+    box(CX, top + .35f, CZ, .14f, .7f, .14f);
+    ball(CX, top + .8f, CZ, .14f, .14f, .14f);
+
+    glColor3f(.25f, .25f, .28f);                              // بكرة وحبل
+    ball(CX, top - .3f, CZ, .18f, .18f, .12f);
+    box(CX, top - .75f, CZ, .05f, 1.1f, .05f);
+    beam(CX - .6f, 2.9f, CX, top - 1.25f, CZ, .04f);
+    beam(CX, top - 1.25f, CX + .6f, 2.9f, CZ, .04f);
+
+    glColor3f(.75f, .55f, .28f);                              // القفص الخشبي
+    box(CX, 1.7f, CZ, 1.3f, .12f, 1.1f);
+    box(CX, 2.9f, CZ, 1.3f, .12f, 1.1f);
+    for (int i = 0; i < 5; i++)
+        for (int s = -1; s <= 1; s += 2)
+            box(CX - .6f + i * .3f, 2.3f, CZ + s * .5f, .07f, 1.2f, .07f);
+    for (int s = -1; s <= 1; s += 2)
+        beam(CX - .6f, 1.75f, CX + .6f, 2.85f, CZ + s * .55f, .08f);
+}
 void Port::buildStatic() {
     glEnable(GL_TEXTURE_2D);
     for (int n = 0; n < 4; n++) {                  // ألواح منفصلة + أعمدة وحبال
@@ -181,21 +320,17 @@ void Port::buildStatic() {
                 if (hasPost(n, x, z)) post(x, -3, z, .22f, 4.4f);
             }
     }
-    glColor3f(0.85f, 0.72f, 0.45f);                // حبل على الطرف البعيد
-    box(-8, 1.15f, -13, 6, .07f, .07f);  box(11, 1.15f, -14, 4, .07f, .07f);
-    box(13, 1.15f, -7.5f, .07f, .07f, 13);
-
-    glColor3f(0.62f, 0.40f, 0.18f);                // كشك البرميل (فتحة الباب نحو الشط)
-    for (int a = 0; a < 360; a += 15) {
-        float dx = sinf(a * .0174533f), dz = cosf(a * .0174533f);
-        if (a <= 15 || a >= 345) continue;
-        glPushMatrix();
-        glTranslatef(KX + dx * KR, DECK_Y, KZ + dz * KR); glRotatef(a, 0, 1, 0);
-        box(0, 1.2f, 0, .46f, 2.4f, .12f);
-        glColor3f(0.25f, 0.25f, 0.27f); box(0, .4f, .07f, .48f, .12f, .03f); box(0, 2.0f, .07f, .48f, .12f, .03f);
-        glColor3f(0.62f, 0.40f, 0.18f);
-        glPopMatrix();
+    for (auto& r : ROPES) {                        // عمودين صغار وحبلين
+        glColor3f(0.36f, 0.23f, 0.12f);
+        post(r[0], DECK_Y, r[1], .08f, .95f);
+        post(r[2], DECK_Y, r[3], .08f, .95f);
+        glColor3f(0.85f, 0.72f, 0.45f);
+        float mx = (r[0] + r[2]) / 2, mz = (r[1] + r[3]) / 2;
+        float sx = fmaxf(fabsf(r[2] - r[0]), .07f), sz = fmaxf(fabsf(r[3] - r[1]), .07f);
+        box(mx, DECK_Y + .45f, mz, sx, .07f, sz);
+        box(mx, DECK_Y + .85f, mz, sx, .07f, sz);
     }
+    buildBooth();
     box(0, 1.05f, -2, .9f, .9f, .9f);  box(-1.1f, .95f, -2.2f, .7f, .7f, .7f);   // صناديق
     post(-5.6f, DECK_Y, -6, .45f, 1);                                           // برميل
     box(-3.6f, -.4f, -.2f, .16f, 5.2f, .16f); box(-3.6f, 2.2f, -.2f, 1.5f, .7f, .1f); // لافتة
@@ -211,12 +346,7 @@ void Port::buildStatic() {
         glVertex3f(KX + 2.4f * sinf(b), 3.0f, KZ + 2.4f * cosf(b));
         glEnd();
     }
-    glColor3f(.5f, .58f, .68f);                    // الرافعة والقفص المعلق
-    post(5.5f, DECK_Y, -4.4f, .18f, 4.4f); post(8.5f, DECK_Y, -4.4f, .18f, 4.4f);
-    box(7, 5, -4.4f, 3.6f, .3f, .3f); box(7, 4, -4.4f, .05f, 1.8f, .05f);
-    glColor3f(.75f, .58f, .28f);
-    for (float x = 6.4f; x < 7.7f; x += .3f) box(x, 2.6f, -4.4f, .08f, 1, 1);
-    box(7, 3.1f, -4.4f, 1.4f, .1f, 1.1f); box(7, 2.1f, -4.4f, 1.4f, .1f, 1.1f);
+    buildCrane();
 
     glColor3f(.2f, .22f, .25f);                    // أعمدة الإنارة
     for (int i = 0; i < 2; i++) post(LAMP[i][0], DECK_Y, LAMP[i][2], .09f, 3.2f);
@@ -279,8 +409,10 @@ void Port::draw() {
         float a = i * 2.4f, h = 1 - i / 20.0f, r = sqrtf(1 - h * h);
         ball(PUFF[0] + 1.2f * r * cosf(a), by + h * 1.05f, PUFF[2] + r * sinf(a), .07f, .07f, .07f);
     }
-    glColor3f(1, 1, 1); ball(PUFF[0] - .8f, by + .35f, PUFF[2] + .7f, .25f, .25f, .25f);
-    glColor3f(0, 0, 0); ball(PUFF[0] - .9f, by + .37f, PUFF[2] + .92f, .1f, .1f, .1f);
+    for (int e = -1; e <= 1; e += 2) {              // العينين
+        glColor3f(1, 1, 1); ball(PUFF[0] - .8f, by + .35f, PUFF[2] + e * .7f, .25f, .25f, .25f);
+        glColor3f(0, 0, 0); ball(PUFF[0] - .9f, by + .37f, PUFF[2] + e * .92f, .1f, .1f, .1f);
+    }
 
     for (int i = 0; i < 4; i++) {                   // عوامات
         float x = -12 + i * 9.0f, y = SEA_Y + sinf(time * 2 + i) * .1f;
@@ -303,12 +435,12 @@ void Port::draw() {
     glPopMatrix();
     glPopAttrib();
 }
-void Port::drawDoor() {                             // المفصل على يسار الفتحة
+void Port::drawDoor() {                             // باب مسطح، مفصله من جهة النافذة
     glPushMatrix();
-    glTranslatef(KX - .55f, DECK_Y, KZ + 1.75f);
+    glTranslatef(KX + 1.45f, DECK_Y, KZ + .6f);
     glRotatef(-doorAngle, 0, 1, 0);
-    glColor3f(.35f, .2f, .1f);  box(.55f, 1.1f, 0, 1.1f, 2.2f, .1f);
-    glColor3f(.95f, .8f, .2f);  box(.9f, 1.1f, .09f, .12f, .12f, .08f);
+    glColor3f(.35f, .2f, .1f);  box(0, 1.1f, -.6f, .1f, 2.2f, 1.2f);
+    glColor3f(.95f, .8f, .2f);  box(.09f, 1.1f, -1.0f, .08f, .12f, .12f);
     glPopMatrix();
 }
 void Port::update(float dt) {
@@ -320,6 +452,10 @@ bool Port::blocked(float wx, float wz) const {
     float x = OX - wx, z = OZ - wz, r = .3f;
     bool deck = onDeck(x, z, .02f);   // الأرصفة المتلاصقة ما بينها فراغ
     if (!deck && (terrainHeight(wx, wz) < -.6f || sceneryHit(wx, wz, r))) return true; // ما منمشي عالمي
+    for (auto& q : ROPES) {           // ما فينا نقطع الحبل
+        float cx = fmaxf(q[0], fminf(x, q[2])), cz = fmaxf(q[1], fminf(z, q[3]));
+        if (hypotf(x - cx, z - cz) < r + .05f) return true;
+    }
     for (auto& s : SOLID)
         if (hypotf(x - s[0], z - s[1]) < r + s[2]) return true;
     for (int n = 0; n < 4; n++) {                   // أعمدة الرصيف
@@ -328,9 +464,9 @@ bool Port::blocked(float wx, float wz) const {
             for (float pz = d[2]; pz <= d[3]; pz += 4)
                 if (hasPost(n, px, pz) && hypotf(x - px, z - pz) < r + .18f) return true;
     }
-    for (int a = 30; a <= 330; a += 15)             // حيط البرميل
-        if (hypotf(x - KX - KR * sinf(a * .0174533f), z - KZ - KR * cosf(a * .0174533f)) < r + .1f) return true;
-    return doorAngle < 80 && fabsf(x - KX) < .7f && fabsf(z - (KZ + 1.75f)) < r;
+    for (int a = 0; a < 360; a += 15)               // حيط البرميل
+        if ((a < 75 || a > 105) && hypotf(x - KX - KR * sinf(a * .0174533f), z - KZ - KR * cosf(a * .0174533f)) < r + .1f) return true;
+    return doorAngle < 80 && fabsf(x - (KX + 1.45f)) < r && fabsf(z - KZ) < .65f;
 }
 float Port::ground(float wx, float wz) const {
     float h = terrainHeight(wx, wz);
@@ -396,7 +532,7 @@ void Port::click(int mx, int my) {
     };
     for (int i = 0; i < 3; i++) test(i, LAMP[i][0], LAMP[i][1], LAMP[i][2], .6f);
     float an = doorAngle * .0174533f;               // مكان الباب حتى وهو مفتوح
-    test(3, KX - .55f + .55f * cosf(an), DECK_Y + 1.1f, KZ + 1.75f + .55f * sinf(an), 1.0f);
+    test(3, KX + 1.45f + .6f * sinf(an), DECK_Y + 1.1f, KZ + .6f - .6f * cosf(an), .9f);
     if (hit >= 0 && hit < 3) lampOn[hit] = !lampOn[hit];
     if (hit == 3) doorOpen = !doorOpen;
 }

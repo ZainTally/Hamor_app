@@ -35,6 +35,9 @@ private:
     void ball(float x, float y, float z, float sx, float sy, float sz);
     void post(float x, float y, float z, float r, float h);
     void buildStatic();
+    void buildBooth();
+    void buildCrane();
+    void beam(float x0, float y0, float x1, float y1, float z, float t);
     void buildBoat();
     void buildSubmarine();
     void drawDoor();

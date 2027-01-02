@@ -3,7 +3,7 @@
 #include "houses.h"
 
 
-static const float POS[4][2] = {{-7, -13}, {2, -13}, {11, -13}, {20, -13}};
+static const float POS[4][2] = {{15, -16}, {24.5f, -16}, {34, -16}, {43, -16}};
 static const float RAD[4]    = {3.2f, 3.3f, 3.0f, 3.2f};
 static const float DOOR_Z[4] = {3.52f, 3.45f, 3.22f, 3.52f};   
 
